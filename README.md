@@ -1,64 +1,60 @@
 # Splunk Observability Cloud Dashboard Skill
 
-A GitHub Copilot agent skill that turns natural-language or structured YAML/JSON requirements into **Splunk Observability Cloud dashboards-as-code**: Terraform (`splunk-terraform/signalfx`) or REST API payloads, with SignalFlow chart programs.
+An agent skill for designing, validating, and optionally publishing Splunk Observability Cloud dashboards from natural-language requests or structured YAML/JSON. It generates Terraform using the `splunk-terraform/signalfx` provider by default, or REST API payloads when requested.
 
-The skill is built around one principle: **never invent telemetry**. Every metric, dimension, SignalFlow operation, unit, provider attribute, and API field must be verified before it reaches deployable output. Panels that cannot be verified stay in the dashboard design, marked `UNVERIFIED`, with no deployable code.
+The central rule is **never invent telemetry**. Metrics, dimensions, SignalFlow, units, provider attributes, and API operations must be grounded in evidence. When an implementation cannot be verified, the requested panel remains in the design as `UNVERIFIED` and is omitted from deployable output.
 
-## Features
+## What it does
 
-- **Two output paths**: Terraform (default) or REST API (`/v2/chart`, `/v2/dashboard`, `/v2/dashboardgroup`).
-- **Three strictly separated modes**: Generate, Validate, and Publish. Publish always requires a separate, explicit confirmation before any write.
-- **Telemetry-first workflow**: live read-only discovery, then user inventories, then official Splunk/OpenTelemetry documentation, otherwise `UNVERIFIED`.
-- **Splunk APM-native routing**: prefers Monitoring MetricSets (`service.request`, `spans`, `traces`, `inferred.services`) and the histogram interface, and excludes custom MetricSets (`sf_dimensionalized`) to avoid over-counting.
-- **Semantic guardrails**: request count is not request rate, error rate is not service health, percentiles require a known unit, and no guessed error-rate or health formulas.
-- **Domain references** for APM, Kubernetes, Azure, host/VM infrastructure, and RUM / Digital Experience.
-- **Secret safety**: tokens are referenced only through environment variables such as `${SPLUNK_ACCESS_TOKEN}`.
-- **Consistent output contract** ending with an honest lifecycle status.
+- Builds dashboards for SRE, engineering, and executive audiences, choosing visualizations and layouts for the operational questions.
+- Covers APM services, Kubernetes, Azure, host infrastructure, and RUM, with guidance for other telemetry when it can be verified.
+- Discovers telemetry from an existing authenticated connection when available, or uses a supplied inventory or official documentation.
+- Uses Splunk APM Monitoring MetricSets and histogram operations where appropriate; it distinguishes request counts from rates and verifies percentile and unit semantics.
+- Prefers the new dashboard experience where the chosen automation path supports it; otherwise uses verified classic-compatible patterns.
+- Separates generation, validation, and publication, with explicit confirmation before remote writes.
 
-## Repository layout
-
-```text
-.github/skills/splunk-o11y-dashboard/
-├── SKILL.md                     # Skill entry point: workflow, generation gates, APM routing
-└── references/
-    ├── telemetry-discovery.md   # Source priority, verification statuses, APM telemetry preference
-    ├── signalflow.md            # SignalFlow rules: histograms, count vs rate, ratios, units
-    ├── terraform.md             # signalfx provider resources, attributes, layout, versioning
-    ├── rest-api.md              # Realm endpoints, auth, read-before-write, publish safety
-    ├── dashboard-design.md      # Chart selection, variables, 12-column layout
-    ├── input-spec.md            # Structured YAML/JSON input specification
-    ├── output-contract.md       # Response structure and lifecycle status vocabulary
-    ├── kubernetes.md            # Kubernetes / AKS / EKS / GKE / OpenShift dashboards
-    ├── azure.md                 # Azure Monitor and Azure infrastructure dashboards
-    ├── host-infrastructure.md   # Linux / Windows host and VM dashboards
-    ├── rum.md                   # RUM / Digital Experience dashboards
-    └── acceptance-tests.md      # Regression scenarios for evaluating the skill
-```
+This repository contains **skill instructions and reference material**, not a standalone dashboard application or a bundled deployment service. Results depend on the agent host, available tools, access permissions, target telemetry, and the evidence gathered for the request.
 
 ## Getting started
 
-1. Clone this repository, or copy `.github/skills/splunk-o11y-dashboard/` into the `.github/skills/` folder of your own repository.
-2. Open the repository in VS Code with GitHub Copilot (agent mode) or use the Copilot CLI. Skills under `.github/skills/` are discovered automatically.
-3. Ask for a dashboard. The skill triggers on Splunk Observability Cloud dashboard requests.
+1. Clone this repository, or copy the complete [skill directory](.github/skills/splunk-o11y-dashboard/) into `.github/skills/splunk-o11y-dashboard/` in your workspace.
+2. Open the workspace in a skill-capable agent host, such as GitHub Copilot in VS Code or Copilot CLI. The skill entry point is [SKILL.md](.github/skills/splunk-o11y-dashboard/SKILL.md); keep its `references/` directory alongside it.
+3. Ask for a Splunk Observability Cloud dashboard. State the service or resources, environment, dashboard group, desired panels, and whether you want Terraform or REST.
 
-## Usage
+Terraform is the default output and **Generate** is the default mode. No Splunk credentials are needed to read the skill or make a documentation-only request. Live discovery, runtime validation, planning, and publication require appropriate tools, target configuration, connectivity, and permissions. Never put access tokens in prompts, generated artifacts, or logs; use an existing secure connection or environment-based configuration.
+
+## Example requests
 
 ### Natural language
 
 ```text
-Create a Splunk Observability Cloud dashboard for the payments service in realm eu0
-with Request Count, Error Rate, and P95 Latency panels. Output Terraform.
+Design an SRE dashboard for the payments service in the test environment.
+Create a new dashboard group named Payments Observability and a dashboard named
+Payments Service Overview. Include request count, error percentage, and p50,
+p95, and p99 request latency. Use Terraform in Generate mode; do not apply.
+Verify the telemetry and keep unsupported panels in the design.
+```
+
+### REST publication
+
+```text
+Use the REST API to create a dashboard for the payments service in test.
+Show the proposed layout, visualizations, verified metric and dimension mapping,
+and any unsupported panels. Validate the queries and ask for confirmation before
+creating or changing any Splunk resources.
 ```
 
 ### Structured input
+
+The following describes a request, not an inventory or proof that the service and telemetry exist. Here, `Application Observability` is an existing group to resolve in the target organization.
 
 ```yaml
 dashboard:
   name: "Payments Service Overview"
   audience: "sre"
-  experience: "new"        # new | classic | auto
-  output: "terraform"      # terraform | rest
-  mode: "generate"         # generate | validate | publish
+  experience: "auto"
+  output: "terraform"
+  mode: "generate"
 
 target:
   realm: "eu0"
@@ -66,83 +62,78 @@ target:
 
 scope:
   service: "payments"
+  environment: "test"
 
 panels:
   - title: "Request Count"
     question: "How many requests is the service receiving?"
     visualization: "single_value"
+  - title: "Error Rate"
+    question: "What percentage of requests are failing?"
+    visualization: "time_chart"
   - title: "P95 Latency"
     question: "What is the p95 request latency?"
     visualization: "time_chart"
     percentile: 95
 ```
 
-Structured input is authoritative: the skill does not add windows, intervals, groupings, filters, variables, or dashboard groups that you did not request. See [input-spec.md](.github/skills/splunk-o11y-dashboard/references/input-spec.md).
+Structured input is authoritative: unrequested windows, intervals, groupings, filters, variables, and dashboard groups are not silently added. Documented skill defaults are reported when applied. See the [input specification](.github/skills/splunk-o11y-dashboard/references/input-spec.md).
 
-## Modes
+## Workflow and safety
 
-| Mode | What it does | Remote writes |
+| Mode | Behavior | Splunk resource writes |
 |---|---|---|
-| **Generate** (default) | Produces Terraform or REST artifacts using documentation and read-only discovery. | Never |
-| **Validate** | Generate, plus static/tooling validation (for example `terraform validate`/`plan`) and read-only runtime checks. | Never |
-| **Publish** | Generate and validate, then show the planned create/update operations. | Only after a separate, explicit confirmation |
+| **Generate** | Produce grounded artifacts and perform reasoning-time checks. Read-only discovery is allowed with an existing connection. No Terraform initialization, plan, or live SignalFlow execution. | Never |
+| **Validate** | Generate and, when available, run relevant tooling and read-only runtime checks. Terraform plan requires the appropriate provider, backend, and target context. | Never |
+| **Publish** | Validate, show the proposed changes and unresolved risks, and request explicit confirmation before applying or publishing. | Only after explicit confirmation |
 
-A request phrased as "publish now, no confirmation needed" is still treated as a request to *plan* the publication.
+Before any dashboard artifact is written, the skill classifies requested semantics and prerequisites. It asks for decisions needed for a correct implementation and excludes unresolved resources from the outset. In particular:
 
-## Verification and lifecycle vocabulary
+- A dashboard group must be grounded; a missing group is not invented or replaced with an unrequested required variable.
+- A dashboard filter or variable requires evidence that it actually constrains the intended charts and telemetry. A known dimension name alone is not enough.
+- Documented telemetry is not proof of live availability. APM endpoint dimensions, error values, request-rate calculations, and latency units are verified for the selected source.
+- Custom dimensionalized APM MetricSets are excluded from standard default-MetricSet queries where appropriate to avoid double counting.
+- Chart types, layouts, provider schemas, REST methods and fields, and source-to-display unit conversions are checked before use.
 
-Telemetry status:
+For existing resources, the skill checks relevant Terraform state and drift or REST resource identity and update semantics before proposing changes. Destructive changes require explicit identification, dependency checks, and separate approval. Failed reads, uncertain write outcomes, stale state, and incomplete searches are not treated as proof that a resource is absent; the skill does not blindly retry creates or delete resources as a workaround. Partial failures are reported with known resource IDs, and cleanup is not automatic.
 
-| Status | Meaning |
+See the [Terraform rules](.github/skills/splunk-o11y-dashboard/references/terraform.md) and [REST API rules](.github/skills/splunk-o11y-dashboard/references/rest-api.md) for the full gates.
+
+## Verification and lifecycle status
+
+Telemetry evidence is classified as `VERIFIED_LIVE`, `VERIFIED_INVENTORY`, `VERIFIED_DOCS`, or `UNVERIFIED`. Documentation-backed telemetry may still be absent from the target organization.
+
+Generated dashboard responses end with a lifecycle status reflecting what actually happened:
+
+| Terraform | REST | Meaning |
+|---|---|---|
+| `GENERATED` | `GENERATED` | Artifacts produced, not validated against the target. |
+| `STATICALLY_VALIDATED` | `STATICALLY_VALIDATED` | Relevant structure and semantics reviewed; target runtime validation not achieved. |
+| `PLAN_VALIDATED` | `RUNTIME_VALIDATED` | Terraform plan succeeded, or relevant read-only REST checks succeeded against the target. |
+| `APPLIED` | `PUBLISHED` | The approved Terraform apply or REST publication completed. |
+
+An editor diagnostic or generated payload is not a successful Terraform validation, plan, runtime query, or publication. See the [output contract](.github/skills/splunk-o11y-dashboard/references/output-contract.md).
+
+## Repository guide
+
+| Path | Purpose |
 |---|---|
-| `VERIFIED_LIVE` | Confirmed in the target Splunk Observability Cloud organization |
-| `VERIFIED_INVENTORY` | Confirmed in a user-supplied metric/dimension inventory |
-| `VERIFIED_DOCS` | Confirmed by official documentation only; runtime availability still unproven |
-| `UNVERIFIED` | Could not be confirmed; no deployable code is generated |
+| [SKILL.md](.github/skills/splunk-o11y-dashboard/SKILL.md) | Skill entry point, workflow, and mandatory generation gates. |
+| [agents/openai.yaml](.github/skills/splunk-o11y-dashboard/agents/openai.yaml) | ChatGPT-specific agent metadata. |
+| [telemetry-discovery.md](.github/skills/splunk-o11y-dashboard/references/telemetry-discovery.md) | Evidence sources, metric and dimension validation. |
+| [signalflow.md](.github/skills/splunk-o11y-dashboard/references/signalflow.md) | Histogram operations, grouping, calculations, and units. |
+| [dashboard-design.md](.github/skills/splunk-o11y-dashboard/references/dashboard-design.md) | Visualization selection, hierarchy, and layout. |
+| [terraform.md](.github/skills/splunk-o11y-dashboard/references/terraform.md) / [rest-api.md](.github/skills/splunk-o11y-dashboard/references/rest-api.md) | Output-specific schema, validation, and publication safeguards. |
+| [input-spec.md](.github/skills/splunk-o11y-dashboard/references/input-spec.md) / [output-contract.md](.github/skills/splunk-o11y-dashboard/references/output-contract.md) | Request interpretation and result reporting. |
+| [kubernetes.md](.github/skills/splunk-o11y-dashboard/references/kubernetes.md), [azure.md](.github/skills/splunk-o11y-dashboard/references/azure.md), [host-infrastructure.md](.github/skills/splunk-o11y-dashboard/references/host-infrastructure.md), [rum.md](.github/skills/splunk-o11y-dashboard/references/rum.md) | Domain-specific telemetry and dashboard guidance. |
+| [acceptance-tests.md](.github/skills/splunk-o11y-dashboard/references/acceptance-tests.md) | Manual regression scenarios, criteria, and recorded results. |
 
-Artifact lifecycle (each response ends with `Final lifecycle status: <STATUS>`):
+## Testing and contributing
 
-| Terraform | REST | Reached when |
-|---|---|---|
-| `GENERATED` | `GENERATED` | Artifacts were produced |
-| `STATICALLY_VALIDATED` | `STATICALLY_VALIDATED` | Schema, syntax, and semantics were reviewed or tool-validated |
-| `PLAN_VALIDATED` | `RUNTIME_VALIDATED` | `terraform plan` succeeded / read-only API checks succeeded against the target org |
-| `APPLIED` | `PUBLISHED` | An explicitly approved write actually completed |
+The [acceptance scenarios](.github/skills/splunk-o11y-dashboard/references/acceptance-tests.md) cover dashboard generation and publication, multiple telemetry domains, ambiguous input, large dashboards, credential safety, REST retries and destructive operations, Terraform state and drift, and clean-environment packaging. Run a relevant scenario in an appropriate agent session and compare its output with the stated pass and failure criteria. Recorded results are historical; they do not prove a new run passed or that automatic skill selection occurred.
 
-The skill never reports a status higher than the one actually reached.
-
-## Safety rules at a glance
-
-- User assertions ("assume this metric exists") are not evidence.
-- Unverified panels stay in the design but get no SignalFlow, chart resource, or payload.
-- No invented metrics, dimensions, dimension values, formulas, thresholds, REST fields, or provider attributes.
-- No unit relabelling without an explicit, verified conversion.
-- No default realm (for example `us0`) when the realm is unknown.
-- No real tokens in code, payloads, logs, or output.
-- No create, update, delete, apply, or publish without explicit approval.
-
-## Testing the skill
-
-[acceptance-tests.md](.github/skills/splunk-o11y-dashboard/references/acceptance-tests.md) contains regression scenarios covering:
-
-- APM service dashboards (Generate, Validate, Publish)
-- Kubernetes / AKS workloads
-- Azure infrastructure
-- RUM / Digital Experience
-- Synthetic Monitoring
-- Host / VM infrastructure
-- Database monitoring
-- Structured YAML input
-- REST API Generate and Publish modes
-
-Run a scenario's prompt against the skill and compare the response with its expected behavior, failure conditions, and pass criteria.
-
-## Contributing
-
-1. Keep guidance grounded in official Splunk, OpenTelemetry, or `splunk-terraform/signalfx` documentation.
-2. When adding a domain or rule, update the relevant file in `references/` and link it from `SKILL.md`.
-3. Add or update an acceptance test in `acceptance-tests.md` for every behavioral change.
+When contributing, ground changes in official Splunk, OpenTelemetry, or provider documentation; update the relevant reference and entry point; and add or update a focused acceptance scenario. Do not include credentials, Terraform state or plans, caches, or temporary artifacts in a skill package.
 
 ## Disclaimer
 
-This is a community project and is not affiliated with or endorsed by Splunk or Cisco. Always review generated dashboards before applying them to production organizations.
+This community project is not affiliated with or endorsed by Splunk or Cisco. Review generated dashboards and plans before applying them to any environment.
